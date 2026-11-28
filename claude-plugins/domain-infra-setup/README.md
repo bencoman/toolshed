@@ -39,3 +39,4 @@ From a terminal session:
 ## Files
 
 - `skills/domain-infra-setup/SKILL.md`: the procedure.
+- `skills/domain-infra-setup/templates/cloudflare-snapshot/`: a tested, copy-in template for the daily Cloudflare configuration backup. It contains the Node script, the GitHub Actions workflow and the Dependabot config, with built-in checks for token expiry, failed sections and public repos.

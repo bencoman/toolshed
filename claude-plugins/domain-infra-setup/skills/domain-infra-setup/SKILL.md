@@ -262,13 +262,20 @@ Then plan. List the gaps in order of risk, and flag anything **that could break 
 - Many DNS and edge providers keep **no history** of records or settings. A read-only daily export into git gives both history and diffs. Prefer this to infra-as-code while there is a single admin and changes are rare (a bad apply can wipe records, and code fights provider-managed records). Revisit before a second admin arrives.
 - In the infra repo: `deploy/<unit>/` (git → provider, edit here) and `snapshot/<provider>/` (provider → git, generated, never edit), plus `scripts/` and the CI workflow.
 - Export DNS as a zone file (drop the SOA line if the provider bumps its serial daily), plus zone settings, DNSSEC, redirects, mail routing, hosting routes and registrar flags. Strip ids and timestamps, and leave out secrets and contact details. Check the token first and fail clearly. Mark anything the token can't read, and document it in the README.
-- Token: account-scoped (survives staff changes), **read-only**, 1-year expiry (diary it), stored as a CI secret. Paste only the token value; other IDs shown alongside it look similar.
+- Token: account-scoped (survives staff changes), **read-only**, 1-year expiry, stored as a CI secret. Paste only the token value; other IDs shown alongside it look similar.
 - Workflow: daily at an off-hour minute, plus on demand; commit only on change; it must never trigger deploys. Run it twice: the second run must report no changes.
-- Alerts: code hosts don't notify on commits. Add either a CI step that opens an issue on change, or a scheduled assistant review that explains the day's snapshot commits and flags mail/DNS changes, new forwarding addresses, lock or auto-renew off, DNSSEC inactive, weakened TLS/HSTS and approaching renewals. Also enable failed-workflow notifications.
+- **Build the upkeep into the job, not into someone's memory.** Each of these should mark the run failed, so the failure email is the alert:
+  - a section can't be read (e.g. an API change): commit the rest, fail, and name the section;
+  - the token expires within 30 days: take the snapshot, then fail with the expiry date;
+  - the repo isn't private: GitHub disables scheduled workflows in public repos after 60 days without activity, which would stop the backup silently.
+- Keep the CI actions current automatically (e.g. Dependabot for GitHub Actions), so deprecation warnings arrive as pull requests to merge.
+- Failure emails: for scheduled runs, GitHub emails whoever last edited the `cron` line, so that should be the person responsible. Their notification setting must allow failed-workflow emails; that's an account setting, not something the repo can enforce.
+- Change alerts: code hosts don't notify on commits. Add either a CI step that opens an issue on change, or a scheduled assistant review that explains the day's snapshot commits and flags mail/DNS changes, new forwarding addresses, lock or auto-renew off, DNSSEC inactive, weakened TLS/HSTS and approaching renewals.
 
-**Cloudflare specifics**
-- Token: Manage account → **Account API tokens** → Create Token → template **Read all resources** → 1 year (the default is no expiry) → rename it (the default name is random) → no IP filter (CI runners have no fixed IPs). Only **"Your API Token" (`cfat_…`)** goes into the secret. If a run fails with "Invalid format for Authorization header" and the log shows the account id masked as `***`, the Account ID was pasted instead. Fix: Roll the token and update the secret.
-- Export via the API: DNS BIND export, zone settings, DNSSEC, rulesets, Email Routing, Workers domains/routes, registrar. No account-token permission can read Workers Builds settings, so record those in the README.
+**Cloudflare specifics: use the bundled template**
+- `templates/cloudflare-snapshot/` in this skill's folder is a working, tested implementation. It contains `scripts/snapshot.mjs`, `.github/workflows/snapshot.yml`, `.github/dependabot.yml` and a README with setup steps. Copy the files into the root of the infra repo, keeping their paths. All of the checks above are built in. Zones are discovered from the token, so nothing is edited per domain. Read its README for the full setup.
+- Token: Manage account → **Account API tokens** → Create Token → template **Read all resources** → 1 year (the default is no expiry) → rename it (the default name is random) → no IP filter (CI runners have no fixed IPs). Only **"Your API Token" (`cfat_…`)** goes into the secret `CLOUDFLARE_SNAPSHOT_TOKEN`. The account ID goes in the repo **variable** `CLOUDFLARE_ACCOUNT_ID`. If a run fails with "Cloudflare rejected the token" and the log shows the account ID masked as `***`, the Account ID was pasted into the secret. Fix: Roll the token and update the secret.
+- No account-token permission can read Workers Builds settings (the snapshot marks them unreadable), so record those in the README by hand.
 
 ## Phase 13. Final verification and handover
 
@@ -289,5 +296,5 @@ Hand over:
 2. Give the user a dated diary list:
    - next day: DNSSEC Active, SSO 2FA test
    - +1 month: MTA-STS max_age raise if TLS-RPT is clean; DMARC stage-up for live domains
-   - +11 months: security.txt renewal, token expiry, payment-card check before auto-renew
+   - +11 months: security.txt renewal, payment-card check before auto-renew (the snapshot job warns about its own token's expiry)
    - before anyone else gets access: narrow deploy tokens, scope app installs to selected repos, consider infra-as-code

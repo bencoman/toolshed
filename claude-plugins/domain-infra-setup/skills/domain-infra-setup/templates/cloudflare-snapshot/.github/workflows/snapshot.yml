@@ -1,0 +1,89 @@
+# Cloudflare snapshot: reads the live Cloudflare configuration (read-only)
+# and commits it to snapshot/cloudflare/ when anything has changed.
+# Runs daily, and on demand from the Actions tab ("Run workflow").
+#
+# Needs, in the repo's Settings -> Secrets and variables -> Actions:
+#   secret   CLOUDFLARE_SNAPSHOT_TOKEN  read-only account API token ("Read all resources")
+#   variable CLOUDFLARE_ACCOUNT_ID      the Cloudflare account ID
+#
+# The run is marked failed (and GitHub emails a failure notice) when:
+#   - any snapshot section failed (the sections that worked are still committed),
+#   - the token expires within SNAPSHOT_TOKEN_WARN_DAYS (the snapshot is still taken),
+#   - the repo is not private: GitHub disables scheduled workflows in public
+#     repos after 60 days without activity, which would stop the backup silently.
+# GitHub sends failure emails for scheduled runs to whoever last edited the
+# cron line below, so that person should be the one who looks after this.
+name: Cloudflare snapshot
+
+on:
+  schedule:
+    - cron: "17 19 * * *" # UTC. Pick an off-hour minute in your own timezone (avoid :00).
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: cloudflare-snapshot
+  cancel-in-progress: false
+
+jobs:
+  snapshot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+
+      - name: Read Cloudflare configuration
+        id: snap
+        continue-on-error: true
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_SNAPSHOT_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          SNAPSHOT_TOKEN_WARN_DAYS: 30
+        run: node scripts/snapshot.mjs
+
+      - name: Commit if changed
+        run: |
+          git add -A snapshot
+          if git diff --cached --quiet; then
+            echo "No configuration changes."
+            exit 0
+          fi
+          git diff --cached --stat
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "snapshot: Cloudflare configuration $(date -u +%Y-%m-%d)"
+          git push
+
+      - name: Check the repo is private
+        id: visibility
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v=$(gh api "repos/$GITHUB_REPOSITORY" --jq .visibility)
+          echo "Repository visibility: $v"
+          [ "$v" = "private" ]
+
+      - name: Report problems
+        if: steps.snap.outcome == 'failure' || steps.snap.outputs.health != '' || steps.visibility.outcome == 'failure'
+        env:
+          SNAP: ${{ steps.snap.outcome }}
+          HEALTH: ${{ steps.snap.outputs.health }}
+          VISIBILITY: ${{ steps.visibility.outcome }}
+        run: |
+          if [ "$SNAP" = "failure" ]; then
+            echo "::error::The snapshot step failed; see the 'Read Cloudflare configuration' log. Sections that worked were still committed."
+          fi
+          if [ -n "$HEALTH" ]; then
+            while IFS= read -r line; do echo "::error::$line"; done <<< "$HEALTH"
+          fi
+          if [ "$VISIBILITY" = "failure" ]; then
+            echo "::error::This repo is not private (or its visibility couldn't be read). GitHub disables scheduled workflows in public repos after 60 days without activity, which would stop this backup silently. Make the repo private."
+          fi
+          exit 1

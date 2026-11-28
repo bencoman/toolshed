@@ -1,0 +1,9 @@
+# Opens a pull request when a GitHub Action used in .github/workflows/ has a
+# newer version (e.g. actions/checkout, actions/setup-node), so deprecation
+# warnings are fixed by merging a PR instead of being noticed by hand.
+version: 2
+updates:
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "monthly"
