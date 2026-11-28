@@ -7,6 +7,11 @@
       "name": "context",
       "source": "./claude-plugins/context",
       "description": "Shows how much of the context window is used, under the prompt."
+    },
+    {
+      "name": "domain-infra-setup",
+      "source": "./claude-plugins/domain-infra-setup",
+      "description": "Set up or audit a project domain's infrastructure: DNS, mail auth, website hardening, code hosting, config backup."
     }
   ]
 }

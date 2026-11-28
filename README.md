@@ -146,6 +146,7 @@ plugins in `claude-plugins/`, one folder each.
 | Plugin | What it does |
 |---|---|
 | [context](claude-plugins/context/) | Shows how much of the context window is used, in the status line under the prompt |
+| [domain-infra-setup](claude-plugins/domain-infra-setup/) | Skill: set up or audit a project domain's DNS, mail authentication, website hardening, code hosting and config backup, on any provider |
 
 **Install** in the Claude desktop app:
 
